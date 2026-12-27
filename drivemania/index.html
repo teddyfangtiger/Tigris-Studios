@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pixel City Drive</title>
-<meta name="claude:search" content="A top-down pixel art driving game in an endless city. Earn money for every metre, hit turbo, and buy faster wheels and cars in the shop. Works with keyboard or touch.">
+<meta name="claude:search" content="A follow-your-cursor, top-down pixel art driving game in an endless city. Earn money for every metre, hit turbo, and buy faster wheels and cars in the shop. Steer with your cursor or finger.">
 <style>
 :root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:#171a2b;color:#fff3d6;font:bold 14px ui-monospace,Menlo,Consolas,monospace}
 body{display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;touch-action:none}
 #hud,#bar{display:flex;gap:8px;padding:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
-#view{flex:1;min-height:0;position:relative}
+#view{cursor:crosshair;flex:1;min-height:0;position:relative}
 canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
 button{font:inherit;color:#171a2b;background:#ffd23f;border:0;border-bottom:4px solid #b8860b;padding:10px 14px;cursor:pointer;touch-action:none}
 button:disabled{background:#777b91;border-color:#4b4e63;cursor:default}
@@ -25,9 +25,7 @@ h2{margin:10px 0 2px;color:#ffd23f;font-size:16px}
 <div id="hud"><span id="money"></span><span id="speed"></span><span id="level"></span><button id="match">Football 2:00</button></div>
 <div id="view"><canvas id="c"></canvas><button id="vip" style="display:none;position:absolute;left:50%;bottom:10px;transform:translateX(-50%)">Enter showroom</button><div id="shop"></div></div>
 <div id="bar">
-<span><button data-k="l" aria-label="Steer left">◀</button> <button data-k="r" aria-label="Steer right">▶</button></span>
 <span> <button id="turbo">Turbo</button> <button id="deco">Decor</button> <button id="open">Shop</button></span>
-<span><button data-k="d">Brake</button> <button data-k="u">Gas</button></span>
 </div>
 <script>
 const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
@@ -185,8 +183,10 @@ function football(dt,W,H){
  const h=!host&&people[0].p.g;
  if(h&&[h.t,h.x,h.y,h.vx,h.vy,h.l,h.r].every(Number.isFinite)&&Array.isArray(h.b))M.g={...h,b:[...h.b]};
  const G=M.g,max=boost>0?240:130;boost-=dt;cool-=dt;
- if(M.rp!=null)M.v=0;else if(K.u)M.v+=(max-M.v)*dt*3;else if(K.d)M.v=Math.max(M.v-300*dt,-60);else M.v*=1-dt*1.5;
- if(M.rp==null)M.a+=((K.r||0)-(K.l||0))*dt*3.2*clamp(M.v/40,-1,1);
+ if(M.rp!=null)M.v=0;else{
+  const r=slot%2?Math.PI/2:-Math.PI/2,z=Math.min(W/260,H/480),dx=(M.x-220)*z,dy=(M.y-120)*z;
+  follow(M,W/2-Math.sin(r)*dy,H/2+7+Math.sin(r)*dx,max,dt,r);
+ }
  M.x=clamp(M.x+Math.cos(M.a)*M.v*dt,8,432);M.y=clamp(M.y+Math.sin(M.a)*M.v*dt,8,232);
  const cars=[];
  for(let i=0;i<size;i++){
@@ -256,6 +256,16 @@ function matchButton(){
  $('match').textContent=M?'Leave match':open?'Join match':left>0?'Football '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'Play football';
  $('match').disabled=!M&&!open&&left>0;
 }
+let ptr=null;
+const point=e=>{const r=cv.getBoundingClientRect();ptr={x:(e.clientX-r.left)/r.width*cv.width/2,y:(e.clientY-r.top)/r.height*cv.height/2}};
+cv.onpointermove=cv.onpointerdown=point;
+cv.onpointerleave=cv.onpointercancel=()=>ptr=null;
+// o = car, (sx,sy) = where it is on screen, rot = how far the view is turned
+function follow(o,sx,sy,max,dt,rot){
+ const d=ptr?Math.hypot(ptr.x-sx,ptr.y-sy):0,want=d>12?Math.min(max,(d-12)*max/70):0;
+ o.v+=(want-o.v)*Math.min(1,dt*3);
+ if(want){const t=Math.atan2(ptr.y-sy,ptr.x-sx)-rot-o.a;o.a+=Math.max(-8*dt,Math.min(8*dt,Math.atan2(Math.sin(t),Math.cos(t))))}
+}
 const turbo=()=>{if(!paused&&cool<=0){boost=3;cool=13}};
 if(S.level){S.money+=S.level*100+S.level*S.level*15;S.level=0;S.dist=0;save()}
 function hud(){
@@ -317,8 +327,7 @@ function loop(t){
  }
  if(!paused){
   const max=maxSpeed();
-  if(K.u)P.v+=(max-P.v)*dt*1.5;else if(K.d)P.v=Math.max(P.v-200*dt,-40);else P.v*=1-dt*1.2;
-  P.a+=((K.r||0)-(K.l||0))*dt*2.8*Math.max(-1,Math.min(1,P.v/50));
+  follow(P,W/2,H/2,max,dt,0);
   const wasIn=mod(P.x,B)<R&&mod(P.y,B)<R,wasX=mod(P.x,B)<R;
   const z=boost>0?2:1;boost-=dt;cool-=dt;
   const dx=Math.cos(P.a)*P.v*z*dt,dy=Math.sin(P.a)*P.v*z*dt,hit=(x,y)=>[[0,0],[7,0],[-7,0],[0,7],[0,-7]].some(o=>solid(x+o[0],y+o[1]));
